@@ -27,6 +27,8 @@ Private GitHub repo: **`aidijarub/fabula-backend`**. One commit (or a small grou
 
 ## Tasks
 
+Status: all 16 tasks are done (each one is a separate commit, "Task N: ...").
+
 1. **Project skeleton and test environment.** Gradle multi-module Spring Boot project, config via env vars, unified error format `{code, message, fieldErrors?}`, `/health`, `X-Client-Version` check (426), Docker Compose (Postgres, Mailpit), JUnit integration tests against a test database, GitHub Actions CI, README with run instructions.
 2. **Data model and migrations.** All in-scope entities from spec section 6: User, Workspace, WorkspaceMembership, WorkspaceSettings, Invitation, Session, Channel, ChannelMembership, Message, MessageRevision, MessageMention, Notification, AuditEvent, PasswordResetToken. Constraints: unique email, case-insensitive unique channel names among non-deleted channels, `UNIQUE(channelId, authorUserId, clientMessageId)`, etc.
 3. **Authentication core.** Workspace registration (atomic, FR-AUTH-02), login with identical error for unknown email / wrong password, lockout after 5 failures for 10 min with 423 (BR-21), multi-workspace login ticket + workspace selection (FR-AUTH-03), opaque session tokens with 12 h sliding expiry, logout (FR-AUTH-04), auth middleware and `WORKSPACE_MISMATCH` check, RBAC permission helper.
