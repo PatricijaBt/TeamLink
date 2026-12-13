@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: fabula-api
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/fabula}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # the schema is owned by Flyway migrations
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+  jackson:
+    default-property-inclusion: always
+
+server:
+  port: ${PORT:8080}
+
+springdoc:
+  swagger-ui:
+    path: /docs
+  api-docs:
+    path: /docs/openapi.json
+
+fabula:
+  min-client-version: ${MIN_CLIENT_VERSION:0.0.0}
+  web-app-url: ${WEB_APP_URL:http://localhost:4200}
+  cors-origins: ${CORS_ORIGINS:*}
+  mail-from: ${MAIL_FROM:Fabula <no-reply@fabula.local>}
+  auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:30}
