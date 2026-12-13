@@ -23,7 +23,8 @@ class SystemTest extends IntegrationTest {
 
     @Test
     void unknownRoutesUseTheSharedErrorFormat() throws Exception {
-        mvc.perform(get("/nope"))
+        String token = data.registerWorkspace(mvc).token();
+        mvc.perform(get("/api/v1/nope").header("Authorization", "Bearer " + token))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.message").isString());

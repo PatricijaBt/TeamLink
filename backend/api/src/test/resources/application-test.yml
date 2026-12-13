@@ -1,10 +1,9 @@
 spring:
   datasource:
     url: ${TEST_DATABASE_URL:jdbc:postgresql://localhost:5432/fabula_test}
-  flyway:
-    clean-disabled: false
 fabula:
   auth-rate-limit-per-minute: 100000
+  mail-enabled: false # mails are only collected in Mailer.outbox
 logging:
   level:
     root: WARN

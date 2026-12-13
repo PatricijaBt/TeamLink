@@ -33,4 +33,7 @@ fabula:
   web-app-url: ${WEB_APP_URL:http://localhost:4200}
   cors-origins: ${CORS_ORIGINS:*}
   mail-from: ${MAIL_FROM:Fabula <no-reply@fabula.local>}
+  mail-enabled: ${MAIL_ENABLED:true}
   auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:30}
+  # Secret for signing short-lived login tickets. Set a long random value in production.
+  app-secret: ${APP_SECRET:dev-only-secret-change-me-please}
