@@ -9,4 +9,8 @@ public interface WorkspaceMembershipRepository extends JpaRepository<WorkspaceMe
     Optional<WorkspaceMembership> findByWorkspaceIdAndUserId(UUID workspaceId, UUID userId);
 
     List<WorkspaceMembership> findByUserIdAndStatus(UUID userId, MembershipStatus status);
+
+    List<WorkspaceMembership> findByWorkspaceIdAndStatus(UUID workspaceId, MembershipStatus status);
+
+    List<WorkspaceMembership> findByWorkspaceId(UUID workspaceId);
 }
