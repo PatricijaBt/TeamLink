@@ -16,7 +16,8 @@ public record ChannelAccess(Channel channel, ChannelMembership membership, boole
     static ChannelAccess of(AuthContext ctx, Channel channel, ChannelMembership membership) {
         boolean member = membership != null;
         boolean manager = member && membership.getRole() == ChannelRole.MANAGER;
-        boolean admin = ctx.isAdmin();
+        // Administrator channel oversight is a web-only function (FR-ADM-09, BR-20).
+        boolean admin = ctx.isAdmin() && ctx.clientType() == com.fabula.api.auth.ClientType.WEB;
         return new ChannelAccess(channel, membership, member, manager, admin, admin && !member, manager || admin, member || admin);
     }
 
