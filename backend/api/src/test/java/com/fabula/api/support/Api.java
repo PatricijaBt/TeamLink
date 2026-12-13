@@ -52,7 +52,7 @@ public class Api {
 
     public Res call(HttpMethod method, String url, Object body) {
         try {
-            MockHttpServletRequestBuilder b = request(method, url);
+            MockHttpServletRequestBuilder b = request(method, java.net.URI.create(url));
             if (token != null) b.header("Authorization", "Bearer " + token);
             if (body != null) b.contentType(MediaType.APPLICATION_JSON).content(Json.write(body));
             MvcResult r = mvc.perform(b).andReturn();
