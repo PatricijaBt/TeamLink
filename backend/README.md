@@ -42,6 +42,12 @@ docker compose up -d db
 The HTML report is written to `api/build/reports/tests/test/index.html`.
 GitHub Actions runs the same build and tests on every push (Actions tab).
 
+## Database
+
+The schema is created by Flyway migrations in `api/src/main/resources/db/migration` when the API starts.
+Hibernate only validates that the entities match it. To add a change, create the next file
+(`V2__something.sql`, ...); never edit a migration that has been pushed.
+
 ## Project layout
 
 ```
