@@ -22,7 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** FR-CH-05: manage members and managers (BR-03). */
 @Service
 public class ChannelMemberService {
-    public record Member(UUID userId, String displayName, String email, ChannelRole role, Instant joinedAt, boolean deactivated) {}
+    public record Member(UUID userId, String displayName, String email, ChannelRole role, Instant joinedAt, boolean deactivated,
+            com.fabula.api.realtime.Presence presence) {}
 
     public record Candidate(UUID userId, String displayName, String email) {}
 
@@ -32,9 +33,12 @@ public class ChannelMemberService {
     private final UserRepository users;
     private final ChannelService channels;
     private final Notifier notifier;
+    private final org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
     public ChannelMemberService(ChannelAccessService access, ChannelMembershipRepository channelMemberships,
-            WorkspaceMembershipRepository workspaceMemberships, UserRepository users, ChannelService channels, Notifier notifier) {
+            WorkspaceMembershipRepository workspaceMemberships, UserRepository users, ChannelService channels, Notifier notifier,
+            org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        this.jdbc = jdbc;
         this.access = access;
         this.channelMemberships = channelMemberships;
         this.workspaceMemberships = workspaceMemberships;
@@ -51,12 +55,18 @@ public class ChannelMemberService {
 
     public List<Member> list(AuthContext ctx, UUID channelId, String q) {
         access.access(ctx, channelId).requireRead();
+        java.util.Map<UUID, com.fabula.api.realtime.Presence> presence = new java.util.HashMap<>();
+        jdbc.sql("SELECT user_id, status FROM user_presence WHERE workspace_id = ?").param(ctx.workspaceId())
+                .query((rs, i) -> presence.put(rs.getObject(1, UUID.class), com.fabula.api.realtime.Presence.valueOf(rs.getString(2))))
+                .list();
         return channelMemberships.findByChannelId(channelId).stream()
                 .map(m -> {
                     User u = users.findById(m.getUserId()).orElseThrow();
                     boolean deactivated = workspaceMemberships.findByWorkspaceIdAndUserId(ctx.workspaceId(), u.getId())
                             .map(w -> w.getStatus() != MembershipStatus.ACTIVE).orElse(true);
-                    return matches(u, q) ? new Member(u.getId(), u.getDisplayName(), u.getEmail(), m.getRole(), m.getJoinedAt(), deactivated) : null;
+                    return matches(u, q) ? new Member(u.getId(), u.getDisplayName(), u.getEmail(), m.getRole(), m.getJoinedAt(), deactivated,
+                            deactivated ? com.fabula.api.realtime.Presence.OFFLINE
+                                    : presence.getOrDefault(u.getId(), com.fabula.api.realtime.Presence.OFFLINE)) : null;
                 })
                 .filter(java.util.Objects::nonNull)
                 .sorted(Comparator.comparing((Member m) -> m.role() == ChannelRole.MANAGER ? 0 : 1)

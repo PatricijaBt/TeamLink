@@ -37,3 +37,6 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// Only the executable boot jar is needed.
+tasks.named<Jar>("jar") { enabled = false }

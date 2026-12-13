@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${TEST_DATABASE_URL:jdbc:postgresql://localhost:5432/fabula_test}
+  flyway:
+    # The schema belongs to the API module; apply its migrations to the test database.
+    locations: filesystem:../api/src/main/resources/db/migration
+fabula:
+  socket:
+    # Timers are driven by the tests themselves.
+    presence-check-interval: 1h
+    session-check-interval: 1h
+logging:
+  level:
+    root: WARN
