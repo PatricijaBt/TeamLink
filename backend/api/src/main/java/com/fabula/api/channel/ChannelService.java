@@ -34,9 +34,12 @@ public class ChannelService {
     private final AuditLog audit;
     private final Notifier notifier;
     private final RealtimePublisher realtime;
+    private final UnreadService unread;
 
     public ChannelService(ChannelRepository channels, ChannelMembershipRepository memberships, ChannelAccessService access,
-            WorkspaceSettingsRepository settings, AuditLog audit, Notifier notifier, RealtimePublisher realtime) {
+            WorkspaceSettingsRepository settings, AuditLog audit, Notifier notifier, RealtimePublisher realtime,
+            UnreadService unread) {
+        this.unread = unread;
         this.channels = channels;
         this.memberships = memberships;
         this.access = access;
@@ -47,9 +50,13 @@ public class ChannelService {
     }
 
     public ChannelDto dto(Channel c, ChannelRole myRole, boolean ghost, Boolean isMember) {
+        return dto(c, myRole, ghost, isMember, 0);
+    }
+
+    public ChannelDto dto(Channel c, ChannelRole myRole, boolean ghost, Boolean isMember, int unreadCount) {
         return new ChannelDto(c.getId(), c.getName(), c.getDescription(), c.getVisibility(), c.getCreatedByUserId(),
                 c.getCreatedAt(), c.getArchivedAt(), c.isArchived(), (int) memberships.countByChannelId(c.getId()),
-                myRole, ghost, isMember);
+                myRole, ghost, unreadCount, unreadCount > 0, isMember);
     }
 
     private static ApiException nameTaken() {
@@ -93,8 +100,10 @@ public class ChannelService {
     public MyChannels mine(AuthContext ctx) {
         Map<UUID, ChannelRole> roles = new LinkedHashMap<>();
         memberships.findByUserId(ctx.userId()).forEach(m -> roles.put(m.getChannelId(), m.getRole()));
-        List<ChannelDto> all = channels.findMine(ctx.workspaceId(), ctx.userId()).stream()
-                .map(c -> dto(c, roles.get(c.getId()), false, null))
+        List<Channel> mine = channels.findMine(ctx.workspaceId(), ctx.userId());
+        Map<UUID, Integer> counts = unread.countsForUser(ctx.userId(), mine.stream().map(Channel::getId).toList());
+        List<ChannelDto> all = mine.stream()
+                .map(c -> dto(c, roles.get(c.getId()), false, null, counts.getOrDefault(c.getId(), 0)))
                 .sorted(BY_NAME).toList();
         return new MyChannels(all.stream().filter(c -> !c.isArchived()).toList(),
                 all.stream().filter(ChannelDto::isArchived).toList());
@@ -112,7 +121,8 @@ public class ChannelService {
 
     public ChannelDto get(AuthContext ctx, UUID channelId) {
         ChannelAccess a = access.access(ctx, channelId);
-        return dto(a.channel(), a.member() ? a.membership().getRole() : null, a.ghost(), null);
+        int n = a.member() ? unread.countsForUser(ctx.userId(), List.of(channelId)).getOrDefault(channelId, 0) : 0;
+        return dto(a.channel(), a.member() ? a.membership().getRole() : null, a.ghost(), null, n);
     }
 
     @Transactional
