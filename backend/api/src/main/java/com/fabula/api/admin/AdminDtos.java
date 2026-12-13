@@ -53,7 +53,7 @@ public final class AdminDtos {
 
     public record AuditEntry(UUID id, Instant occurredAt, AuditAction action, UserRef actor, Target target,
             @Schema(description = "User the entry concerns, when any") UserRef targetUser,
-            @Schema(description = "Extra details recorded with the action") JsonNode details,
+            @Schema(type = "object", description = "Extra details recorded with the action") JsonNode details,
             @Schema(description = "Only for MESSAGE_DELETED_BY_MODERATOR") DeletedMessage deletedMessage) {}
 
     public record AuditPage(List<AuditEntry> items,
