@@ -14,9 +14,22 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Channels")
 public class ChannelController {
     private final ChannelService channels;
+    private final UnreadService unread;
 
-    public ChannelController(ChannelService channels) {
+    public ChannelController(ChannelService channels, UnreadService unread) {
         this.channels = channels;
+        this.unread = unread;
+    }
+
+    public record MarkRead(@jakarta.validation.constraints.NotNull UUID messageId) {}
+
+    @PostMapping("/{channelId}/read")
+    @Operation(summary = "Mark the channel as read up to a message (FR-NOT-01)",
+            description = "Call when the user has the channel open and sees the newest message. The read position is stored "
+                    + "on the server, shared by all devices, and never moves backwards.")
+    public UnreadService.ReadResult markRead(@PathVariable UUID workspaceId, @PathVariable UUID channelId,
+            @Valid @RequestBody MarkRead req) {
+        return unread.markRead(CurrentUser.get(), channelId, req.messageId());
     }
 
     @PostMapping

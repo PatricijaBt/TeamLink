@@ -78,6 +78,12 @@ public class TestData {
         return new Actor(auth.sessionResponse(token), new Api(mvc, token));
     }
 
+    /** A second session (another device) for an existing actor. */
+    public Actor addMemberSession(MockMvc mvc, Actor actor, ClientType client) {
+        String token = auth.createSession(actor.userId(), actor.workspaceId(), client);
+        return new Actor(auth.sessionResponse(token), new Api(mvc, token));
+    }
+
     public Actor addMember(MockMvc mvc, UUID workspaceId, String displayName) {
         return addMember(mvc, workspaceId, null, displayName, null, null);
     }

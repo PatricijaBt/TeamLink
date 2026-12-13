@@ -35,6 +35,8 @@ public final class ChannelDtos {
             int memberCount,
             @Schema(description = "null when you are not a member") ChannelRole myRole,
             @Schema(description = "true when an administrator views the channel without being a member") boolean isGhost,
+            @Schema(description = "Unread messages, not counting your own or deleted ones (FR-NOT-01)") int unreadCount,
+            @Schema(description = "Show the channel name in bold") boolean hasUnread,
             @Schema(description = "Browse list only: whether you are a member") Boolean isMember) {}
 
     public record MyChannels(List<ChannelDto> channels, List<ChannelDto> archivedChannels) {}
