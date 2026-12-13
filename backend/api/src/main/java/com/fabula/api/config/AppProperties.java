@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param corsOrigins       comma-separated allowed browser origins, or *
  * @param mailFrom          sender address of system emails
  * @param authRateLimitPerMinute max login/registration/reset requests per minute per IP
+ * @param appSecret         HMAC secret for short-lived login tickets
  */
 @ConfigurationProperties(prefix = "fabula")
 public record AppProperties(
@@ -17,4 +18,5 @@ public record AppProperties(
         String webAppUrl,
         String corsOrigins,
         String mailFrom,
-        int authRateLimitPerMinute) {}
+        int authRateLimitPerMinute,
+        String appSecret) {}

@@ -19,6 +19,16 @@ public abstract class IntegrationTest {
     @Autowired
     protected JdbcClient jdbc;
 
+    @Autowired
+    protected TestData data;
+
+    @Autowired
+    protected com.fabula.api.realtime.RealtimePublisher realtime;
+
+    protected Api anon() {
+        return new Api(mvc, null);
+    }
+
     @BeforeEach
     void cleanDatabase() {
         String tables = String.join(", ", jdbc.sql("""
