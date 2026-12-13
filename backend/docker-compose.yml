@@ -1,5 +1,6 @@
 # Local development and test environment.
-#   docker compose up -d db mailpit   -> only infrastructure (run the API with ./gradlew :api:bootRun)
+#   docker compose up -d db mailpit   -> only infrastructure (run the API with ./gradlew :api:bootRun
+#                                       and the Socket Service with ./gradlew :socket-service:bootRun)
 #   docker compose up --build         -> everything in containers
 services:
   db:
@@ -36,6 +37,19 @@ services:
     depends_on:
       db: { condition: service_healthy }
       mailpit: { condition: service_started }
+
+  # Real-time Socket Service: ws://localhost:8081/ws?token=<session token>
+  socket:
+    build:
+      context: .
+      args: { MODULE: socket-service }
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/fabula
+    ports: ["8081:8081"]
+    restart: on-failure # waits for the API to apply the database migrations on first start
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_started }
 
 volumes:
   pgdata:

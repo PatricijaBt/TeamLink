@@ -7,4 +7,4 @@ pluginManagement {
 
 rootProject.name = "fabula-backend"
 
-include("api")
+include("api", "socket-service")

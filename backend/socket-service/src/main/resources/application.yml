@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: fabula-socket-service
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/fabula}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+
+server:
+  port: ${PORT:8081}
+
+fabula:
+  socket:
+    allowed-origins: ${CORS_ORIGINS:*}
+    away-after: 5m
+    outbox-retention: 1h
+    presence-check-interval: 30s
+    session-check-interval: 30s
