@@ -75,10 +75,12 @@ Every server event has the same shape:
 
 ### `message.created`, `message.updated`, `message.deleted`
 
-Sent to all members of the channel. `payload.message` is the same message object as in the REST API.
+Sent to all members of the channel. `payload.message` is the same message object as in the REST API. It includes
+`mentions` (the names of the mentioned users), so show the names straight from the event without another request.
+In `message.deleted`, `mentions` is empty.
 
 ```json
-{ "type": "message.created", "channelId": "...", "payload": { "message": { "id": "...", "body": "Hi <@...>", "author": { ... }, "mentionedUserIds": ["..."], ... } } }
+{ "type": "message.created", "channelId": "...", "payload": { "message": { "id": "...", "body": "Hi <@...>", "author": { ... }, "mentionedUserIds": ["..."], "mentions": [ { "id": "...", "displayName": "Alice Anderson", "deactivated": false } ], ... } } }
 ```
 
 - `message.created`: append it if the channel is open (and if it is your own message that you sent from this

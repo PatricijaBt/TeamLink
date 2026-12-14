@@ -3,15 +3,18 @@ package com.fabula.api.search;
 import com.fabula.api.auth.AuthContext;
 import com.fabula.api.auth.CurrentUser;
 import com.fabula.api.common.ApiException;
+import com.fabula.api.message.MentionResolver;
+import com.fabula.api.message.MessageDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,11 +24,14 @@ import org.springframework.web.bind.annotation.*;
 public class SearchController {
     public static final int PAGE_SIZE = 20;
     private static final int SNIPPET_RADIUS = 60;
+    private static final int SCAN_BATCH = 200;
 
     private final JdbcClient jdbc;
+    private final MentionResolver mentionResolver;
 
-    public SearchController(JdbcClient jdbc) {
+    public SearchController(JdbcClient jdbc, MentionResolver mentionResolver) {
         this.jdbc = jdbc;
+        this.mentionResolver = mentionResolver;
     }
 
     public record Highlight(int start, int length) {}
@@ -40,7 +46,7 @@ public class SearchController {
 
     public record Results(List<Result> items, @Schema(description = "Pass as `cursor` for the next page; null on the last page") UUID nextCursor) {}
 
-    /** A short snippet around the first match, plus the positions of every match inside it. */
+    /** A short snippet of the readable text around the first match, plus the positions of every match inside it. */
     public static Snippet snippet(String body, String query) {
         String lower = body.toLowerCase(Locale.ROOT);
         String q = query.toLowerCase(Locale.ROOT);
@@ -70,9 +76,35 @@ public class SearchController {
         Long beforeSeq = cursor == null ? null : jdbc.sql("SELECT seq FROM message WHERE id = ?").param(cursor)
                 .query(Long.class).optional().orElseThrow(() -> ApiException.badRequest("BAD_REQUEST", "Invalid cursor"));
 
+        // Matching uses the readable text (mention tokens replaced by names), so candidates are any text match or any
+        // message with mentions, checked here in batches until one more result than a page is found.
+        String lowerQuery = query.toLowerCase(Locale.ROOT);
+        List<Result> found = new ArrayList<>();
+        Long scanBefore = beforeSeq;
+        while (found.size() <= PAGE_SIZE) {
+            List<Row> batch = candidates(ctx, escapeLike(lowerQuery), scanBefore);
+            Map<UUID, MessageDto.Mention> mentioned = mentionResolver.resolve(ctx.workspaceId(),
+                    batch.stream().flatMap(r -> MentionResolver.parseMentions(r.body()).stream()).collect(Collectors.toSet()));
+            for (Row r : batch) {
+                String text = MentionResolver.render(r.body(), mentioned);
+                if (!text.toLowerCase(Locale.ROOT).contains(lowerQuery)) continue;
+                found.add(new Result(r.messageId(), r.channel(), r.author(), r.createdAt(), snippet(text, query)));
+                if (found.size() > PAGE_SIZE) break;
+            }
+            if (batch.size() < SCAN_BATCH) break;
+            scanBefore = batch.getLast().seq();
+        }
+        List<Result> items = found.stream().limit(PAGE_SIZE).toList();
+        return new Results(items, found.size() > PAGE_SIZE ? items.getLast().messageId() : null);
+    }
+
+    private record Row(long seq, UUID messageId, Ref channel, AuthorRef author, Instant createdAt, String body) {}
+
+    /** Newest first: messages whose stored text matches, or that mention someone (their names may match). */
+    private List<Row> candidates(AuthContext ctx, String likeQuery, Long beforeSeq) {
         // Only channels the user is currently a member of (archived included, deleted excluded); never deleted messages.
-        List<Object[]> rows = jdbc.sql("""
-                SELECT m.id, m.channel_id, c.name, u.id, u.display_name, (wm.status = 'DEACTIVATED'), m.created_at, m.body
+        return jdbc.sql("""
+                SELECT m.seq, m.id, m.channel_id, c.name, u.id, u.display_name, (wm.status = 'DEACTIVATED'), m.created_at, m.body
                 FROM message m
                 JOIN channel c ON c.id = m.channel_id
                 JOIN channel_membership cm ON cm.channel_id = c.id AND cm.user_id = :userId
@@ -80,22 +112,19 @@ public class SearchController {
                 LEFT JOIN workspace_membership wm ON wm.user_id = u.id AND wm.workspace_id = c.workspace_id
                 WHERE c.workspace_id = :workspaceId AND c.deleted_at IS NULL
                   AND m.deleted_at IS NULL AND m.body IS NOT NULL
-                  AND lower(m.body) LIKE :pattern
+                  AND (lower(m.body) LIKE :pattern OR EXISTS (SELECT 1 FROM message_mention mm WHERE mm.message_id = m.id))
                   AND (CAST(:beforeSeq AS BIGINT) IS NULL OR m.seq < CAST(:beforeSeq AS BIGINT))
                 ORDER BY m.seq DESC
                 LIMIT :limit""")
                 .param("userId", ctx.userId())
                 .param("workspaceId", ctx.workspaceId())
-                .param("pattern", "%" + escapeLike(query.toLowerCase(Locale.ROOT)) + "%")
+                .param("pattern", "%" + likeQuery + "%")
                 .param("beforeSeq", beforeSeq)
-                .param("limit", PAGE_SIZE + 1)
-                .query((rs, i) -> new Object[] {
-                    rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getObject(4, UUID.class),
-                    rs.getString(5), rs.getBoolean(6), rs.getTimestamp(7), rs.getString(8)})
+                .param("limit", SCAN_BATCH)
+                .query((rs, i) -> new Row(rs.getLong(1), rs.getObject(2, UUID.class),
+                        new Ref(rs.getObject(3, UUID.class), rs.getString(4)),
+                        new AuthorRef(rs.getObject(5, UUID.class), rs.getString(6), rs.getBoolean(7)),
+                        rs.getTimestamp(8).toInstant(), rs.getString(9)))
                 .list();
-        List<Result> items = rows.stream().limit(PAGE_SIZE).map(r -> new Result((UUID) r[0], new Ref((UUID) r[1], (String) r[2]),
-                new AuthorRef((UUID) r[3], (String) r[4], (Boolean) r[5]), ((Timestamp) r[6]).toInstant(),
-                snippet((String) r[7], query))).toList();
-        return new Results(items, rows.size() > PAGE_SIZE ? items.getLast().messageId() : null);
     }
 }

@@ -291,7 +291,8 @@ Message object:
   "body": "Hello! <@9f3e5c65-bddb-43d2-bffe-b4f61b72fe3f> can you share the project plan?",
   "isDeleted": false, "isEdited": false, "editedAt": null, "createdAt": "2026-12-12T22:36:22.362683Z",
   "deletedAt": null, "pinnedAt": null, "pinnedByUserId": null,
-  "mentionedUserIds": ["9f3e5c65-bddb-43d2-bffe-b4f61b72fe3f"]
+  "mentionedUserIds": ["9f3e5c65-bddb-43d2-bffe-b4f61b72fe3f"],
+  "mentions": [ { "id": "9f3e5c65-bddb-43d2-bffe-b4f61b72fe3f", "displayName": "Alice Anderson", "deactivated": false } ]
 }
 ```
 
@@ -303,7 +304,9 @@ Ghost-mode administrators cannot send (`403 NOT_CHANNEL_MEMBER`) until they join
 
 **Mentions.** Write a mention in the body as `<@userId>`. Use `GET .../members?q=` for the @ suggestions.
 Only channel members can be mentioned (`422`). When rendering, replace each `<@id>` with the highlighted
-display name.
+display name from `mentions`, which lists every mentioned user (`id`, `displayName`, `deactivated`, current
+values, so a later rename shows the new name). `mentions` is empty for deleted messages. `mentionedUserIds`
+holds the same ids and is kept for compatibility.
 
 **History.** Without parameters you get the latest 50 messages. Every page is in chronological order
 (oldest first).
@@ -370,8 +373,10 @@ The read position is stored on the server and only moves forward, so all devices
 ```
 
 Searches all channels the user is a member of, including archived ones. Case-insensitive. Deleted messages are
-never returned. `q` must be at least 2 characters (`422`). Highlight `snippet.text` using the `highlights`
-character ranges. Selecting a result opens the channel with `?around={messageId}`.
+never returned. `q` must be at least 2 characters (`422`). Matching and snippets use the readable text: every
+`<@userId>` is replaced with `@DisplayName` first, so `snippet.text` never contains mention tokens (raw or cut
+in half), searching for a mentioned name (e.g. `@alice`) finds the message, and the token's id never matches.
+Highlight `snippet.text` using the `highlights` character ranges. Selecting a result opens the channel with `?around={messageId}`.
 
 ---
 
@@ -474,7 +479,8 @@ The last active administrator cannot be deactivated (`409 LAST_ADMINISTRATOR`). 
         "author": { "id": "...", "displayName": "Carol Clark" },
         "deletedBy": { "id": "...", "displayName": "Ada Admin" },
         "channel": { "id": "...", "name": "general" },
-        "deletedAt": "2026-12-12T22:40:01.11Z"
+        "deletedAt": "2026-12-12T22:40:01.11Z",
+        "mentions": [ { "id": "...", "displayName": "Alice Anderson", "deactivated": false } ]
       }
     }
   ],
@@ -483,7 +489,8 @@ The last active administrator cannot be deactivated (`409 LAST_ADMINISTRATOR`). 
 ```
 
 Show time, `actor.displayName`, `action` and `target.label` in the table. `deletedMessage` is present only for
-moderator deletions; `content` becomes `null` once the audit period has passed. `details` holds extra data per
+moderator deletions; `content` becomes `null` once the audit period has passed. `deletedMessage.mentions`
+resolves the `<@userId>` tokens in `content` like a message's `mentions`, and is empty once `content` is `null`. `details` holds extra data per
 action (e.g. `from`/`to` for role changes, old and new values for settings).
 
 ### Workspace settings

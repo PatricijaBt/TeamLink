@@ -3,6 +3,7 @@ package com.fabula.api.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fabula.api.auth.ClientType;
+import com.fabula.api.jobs.CleanupJob;
 import com.fabula.api.support.Api;
 import com.fabula.api.support.IntegrationTest;
 import com.fabula.api.support.RealtimeCapture;
@@ -13,9 +14,12 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** FR-ADM-03, 04, 05, 07, 08, 09 and BR-17, BR-20 */
 class AdminTest extends IntegrationTest {
+    @Autowired CleanupJob cleanup;
+
     Actor admin, alice, bob;
 
     @BeforeEach
@@ -143,6 +147,25 @@ class AdminTest extends IntegrationTest {
         assertThat(channels.<String>list("$.channels[*].myRole")).containsExactly("MANAGER", "MANAGER");
         var all = admin.api().get(adm("/channels"));
         assertThat(all.<String>list("$.items[*].managers[*].displayName")).doesNotContain("Ada Admin");
+    }
+
+    @Test
+    void auditLogDeletedMessagesCarryMentionsUntilTheContentIsPurged() {
+        String ch = channel(alice, "general", "PUBLIC");
+        bob.api().post(bob.ws("/channels/" + ch + "/join"));
+        String msg = send(alice, ch, "ping <@" + bob.userId() + ">");
+        admin.api().post(admin.ws("/channels/" + ch + "/join"));
+        admin.api().delete(admin.ws("/channels/" + ch + "/messages/" + msg));
+        var log = admin.api().get(adm("/audit-log?action=MESSAGE_DELETED_BY_MODERATOR"));
+        assertThat(log.<String>list("$.items[0].deletedMessage.mentions[*].id")).containsExactly(bob.userId().toString());
+        assertThat(log.<String>list("$.items[0].deletedMessage.mentions[*].displayName")).containsExactly("Bob");
+        assertThat(log.<Boolean>list("$.items[0].deletedMessage.mentions[*].deactivated")).containsExactly(false);
+
+        jdbc.sql("UPDATE message SET deleted_at = now() - interval '400 days' WHERE id = ?").param(UUID.fromString(msg)).update();
+        cleanup.run();
+        var purged = admin.api().get(adm("/audit-log?action=MESSAGE_DELETED_BY_MODERATOR"));
+        assertThat(purged.str("$.items[0].deletedMessage.content")).isNull();
+        assertThat(purged.<Object>list("$.items[0].deletedMessage.mentions")).isEmpty();
     }
 
     @Test

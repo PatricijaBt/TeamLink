@@ -4,15 +4,17 @@ import com.fabula.api.admin.AdminDtos.*;
 import com.fabula.api.audit.AuditAction;
 import com.fabula.api.audit.AuditTargetType;
 import com.fabula.api.common.ApiException;
+import com.fabula.api.message.MentionResolver;
+import com.fabula.api.message.MessageDto;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -24,10 +26,12 @@ public class AuditLogService {
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
+    private final MentionResolver mentionResolver;
 
-    public AuditLogService(JdbcClient jdbc, ObjectMapper json) {
+    public AuditLogService(JdbcClient jdbc, ObjectMapper json, MentionResolver mentionResolver) {
         this.jdbc = jdbc;
         this.json = json;
+        this.mentionResolver = mentionResolver;
     }
 
     public record Filter(Instant from, Instant to, UUID actorUserId, AuditAction action, UUID targetUserId) {}
@@ -77,8 +81,24 @@ public class AuditLogService {
         List<AuditEntry> rows = jdbc.sql(SELECT + where + " ORDER BY e.occurred_at DESC, e.id DESC LIMIT :limit")
                 .params(params).query(this::map).list();
         boolean more = rows.size() > PAGE_SIZE;
-        List<AuditEntry> items = new ArrayList<>(rows.subList(0, Math.min(rows.size(), PAGE_SIZE)));
+        List<AuditEntry> items = withMentions(workspaceId, rows.subList(0, Math.min(rows.size(), PAGE_SIZE)));
         return new AuditPage(items, more ? items.getLast().id() : null);
+    }
+
+    /** Adds the mentioned users to each deleted message that still has its content. */
+    private List<AuditEntry> withMentions(UUID workspaceId, List<AuditEntry> entries) {
+        Map<UUID, MessageDto.Mention> resolved = mentionResolver.resolve(workspaceId, entries.stream()
+                .map(AuditEntry::deletedMessage)
+                .filter(d -> d != null && d.content() != null)
+                .flatMap(d -> MentionResolver.parseMentions(d.content()).stream())
+                .collect(Collectors.toSet()));
+        return entries.stream().map(e -> {
+            DeletedMessage d = e.deletedMessage();
+            if (d == null || d.content() == null) return e;
+            return new AuditEntry(e.id(), e.occurredAt(), e.action(), e.actor(), e.target(), e.targetUser(), e.details(),
+                    new DeletedMessage(d.content(), d.author(), d.deletedBy(), d.channel(), d.deletedAt(),
+                            MentionResolver.mentionsInOrder(resolved, MentionResolver.parseMentions(d.content()))));
+        }).toList();
     }
 
     private static UserRef user(ResultSet rs, String id, String name) throws SQLException {
@@ -98,7 +118,7 @@ public class AuditLogService {
             UUID channelId = rs.getObject("channel_id", UUID.class);
             deleted = new DeletedMessage(rs.getString("body"), user(rs, "author_user_id", "author_name"),
                     user(rs, "deleted_by_user_id", "deleted_by_name"), new ChannelRef(channelId, rs.getString("channel_name")),
-                    instant(rs, "deleted_at"));
+                    instant(rs, "deleted_at"), List.of());
         }
         return new AuditEntry(rs.getObject("id", UUID.class), instant(rs, "occurred_at"),
                 AuditAction.valueOf(rs.getString("action")), user(rs, "actor_user_id", "actor_name"),

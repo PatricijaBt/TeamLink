@@ -22,8 +22,6 @@ import com.fabula.api.workspace.WorkspaceSettingsRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -36,8 +34,6 @@ public class MessageService {
     public static final int MAX_BODY_CHARS = 4000; // BR-06, Unicode characters
     public static final int MAX_PINS = 50; // BR-14
     public static final int PAGE_SIZE = 50; // FR-MSG-03
-    private static final Pattern MENTION = Pattern.compile(
-            "<@([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})>");
 
     public record SendResult(boolean created, MessageDto message) {}
 
@@ -49,6 +45,7 @@ public class MessageService {
     private final WorkspaceMembershipRepository workspaceMemberships;
     private final WorkspaceSettingsRepository settings;
     private final UserRepository users;
+    private final MentionResolver mentionResolver;
     private final AuditLog audit;
     private final RealtimePublisher realtime;
     private final TransactionTemplate tx;
@@ -64,7 +61,7 @@ public class MessageService {
     public MessageService(MessageRepository messages, MessageMentionRepository mentions, MessageRevisionRepository revisions,
             ChannelAccessService access, ChannelMembershipRepository channelMemberships,
             WorkspaceMembershipRepository workspaceMemberships, WorkspaceSettingsRepository settings, UserRepository users,
-            AuditLog audit, RealtimePublisher realtime, TransactionTemplate tx, List<MessageListener> listeners) {
+            MentionResolver mentionResolver, AuditLog audit, RealtimePublisher realtime, TransactionTemplate tx, List<MessageListener> listeners) {
         this.messages = messages;
         this.mentions = mentions;
         this.revisions = revisions;
@@ -73,6 +70,7 @@ public class MessageService {
         this.workspaceMemberships = workspaceMemberships;
         this.settings = settings;
         this.users = users;
+        this.mentionResolver = mentionResolver;
         this.audit = audit;
         this.realtime = realtime;
         this.tx = tx;
@@ -80,13 +78,6 @@ public class MessageService {
     }
 
     // ---------- helpers ----------
-
-    public static List<UUID> parseMentions(String body) {
-        Set<UUID> ids = new LinkedHashSet<>();
-        Matcher m = MENTION.matcher(body);
-        while (m.find()) ids.add(UUID.fromString(m.group(1)));
-        return List.copyOf(ids);
-    }
 
     private static void validateBody(String body) {
         if (body.isBlank()) throw ApiException.validation("body", "Message cannot be empty");
@@ -115,14 +106,17 @@ public class MessageService {
         Map<UUID, List<UUID>> mentionMap = mentions.findByMessageIdIn(list.stream().map(Message::getId).toList()).stream()
                 .collect(Collectors.groupingBy(MessageMention::getMessageId,
                         Collectors.mapping(MessageMention::getMentionedUserId, Collectors.toList())));
+        Map<UUID, MessageDto.Mention> mentioned = mentionResolver.resolve(workspaceId,
+                mentionMap.values().stream().flatMap(List::stream).collect(Collectors.toSet()));
         return list.stream().map(m -> {
             User a = authors.get(m.getAuthorUserId());
             boolean del = m.isDeleted();
+            List<UUID> mentionedIds = del ? List.of() : mentionMap.getOrDefault(m.getId(), List.of());
             return new MessageDto(m.getId(), m.getChannelId(), m.getClientMessageId(),
                     new MessageDto.Author(a.getId(), a.getDisplayName(), deactivated.contains(a.getId())),
                     del ? null : m.getBody(), del, m.isEdited(), m.getEditedAt(), m.getCreatedAt(), m.getDeletedAt(),
                     del ? null : m.getPinnedAt(), del ? null : m.getPinnedByUserId(),
-                    del ? List.of() : mentionMap.getOrDefault(m.getId(), List.of()));
+                    mentionedIds, MentionResolver.mentionsInOrder(mentioned, mentionedIds));
         }).toList();
     }
 
@@ -154,7 +148,7 @@ public class MessageService {
         validateBody(body);
         Optional<Message> existing = messages.findByChannelIdAndAuthorUserIdAndClientMessageId(channelId, ctx.userId(), clientMessageId);
         if (existing.isPresent()) return new SendResult(false, toDto(ctx.workspaceId(), existing.get()));
-        List<UUID> mentioned = parseMentions(body);
+        List<UUID> mentioned = MentionResolver.parseMentions(body);
         requireMentionsAreMembers(channelId, mentioned);
         Message saved;
         try {
@@ -228,7 +222,7 @@ public class MessageService {
         a.requireNotArchived();
         validateBody(body);
         if (body.equals(m.getBody())) return toDto(ctx.workspaceId(), m);
-        List<UUID> mentioned = parseMentions(body);
+        List<UUID> mentioned = MentionResolver.parseMentions(body);
         requireMentionsAreMembers(channelId, mentioned);
 
         int retentionDays = settings.findById(ctx.workspaceId()).map(WorkspaceSettings::getAuditRetentionDays)

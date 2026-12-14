@@ -61,6 +61,10 @@ class MessageTest extends IntegrationTest {
         return send(who, body, UUID.randomUUID());
     }
 
+    MessageDto eventMessage(String type, int index) {
+        return ((MessageService.MessagePayload) cap.ofType(type).get(index).event().payload()).message();
+    }
+
     String sendId(Actor who, String body) {
         Api.Res r = send(who, body);
         assertThat(r.status()).as(r.body()).isEqualTo(201);
@@ -258,6 +262,40 @@ class MessageTest extends IntegrationTest {
             Api.Res r = send(alice, "Hi <@" + bob.userId() + ">!");
             assertThat(r.<String>list("$.mentionedUserIds")).containsExactly(bob.userId().toString());
             assertThat(mentions.count()).isEqualTo(1);
+        }
+
+        @Test
+        void sentMessagesAndTheCreatedEventCarryResolvedMentions() {
+            Api.Res r = send(alice, "Hi <@" + bob.userId() + ">!");
+            assertThat(r.<String>list("$.mentions[*].id")).containsExactly(bob.userId().toString());
+            assertThat(r.<String>list("$.mentions[*].displayName")).containsExactly("Bob");
+            assertThat(r.<Boolean>list("$.mentions[*].deactivated")).containsExactly(false);
+            assertThat(eventMessage("message.created", 0).mentions())
+                    .containsExactly(new MessageDto.Mention(bob.userId(), "Bob", false));
+        }
+
+        @Test
+        void historyEditsAndPinsShowDeactivatedMentionedUsers() {
+            String id = sendId(alice, "Hi <@" + bob.userId() + ">");
+            var m = workspaceMemberships.findByWorkspaceIdAndUserId(admin.workspaceId(), bob.userId()).orElseThrow();
+            m.setStatus(MembershipStatus.DEACTIVATED);
+            workspaceMemberships.save(m);
+            assertThat(alice.api().get(url("/messages")).<Boolean>list("$.items[0].mentions[*].deactivated")).containsExactly(true);
+            Api.Res edited = alice.api().patch(url("/messages/" + id), Map.of("body", "Bye <@" + bob.userId() + ">"));
+            assertThat(edited.<String>list("$.mentions[*].displayName")).containsExactly("Bob");
+            assertThat(eventMessage("message.updated", 0).mentions())
+                    .containsExactly(new MessageDto.Mention(bob.userId(), "Bob", true));
+            alice.api().put(url("/messages/" + id + "/pin"));
+            assertThat(alice.api().get(url("/pins")).<String>list("$.items[0].mentions[*].id")).containsExactly(bob.userId().toString());
+            assertThat(alice.api().get(url("/messages/" + id)).<String>list("$.mentions[*].id")).containsExactly(bob.userId().toString());
+        }
+
+        @Test
+        void deletedMessagesHaveNoMentions() {
+            String id = sendId(alice, "Hi <@" + bob.userId() + ">");
+            alice.api().delete(url("/messages/" + id));
+            assertThat(alice.api().get(url("/messages/" + id)).<Object>list("$.mentions")).isEmpty();
+            assertThat(eventMessage("message.deleted", 0).mentions()).isEmpty();
         }
 
         @Test

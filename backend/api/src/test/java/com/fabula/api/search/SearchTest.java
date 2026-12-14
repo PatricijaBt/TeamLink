@@ -93,6 +93,46 @@ class SearchTest extends IntegrationTest {
     }
 
     @Test
+    void snippetsShowMentionedNamesAndMatchThem() {
+        String c = channel(alice, "c", "PUBLIC");
+        bob.api().post(bob.ws("/channels/" + c + "/join"));
+        send(alice, c, "Ask <@" + bob.userId() + "> about the budget");
+        Api.Res byName = search(alice, "@bob about", null);
+        assertThat(byName.<String>list("$.items[*].snippet.text")).containsExactly("Ask @Bob about the budget");
+        assertThat(byName.<Integer>json("$.items[0].snippet.highlights[0].start")).isEqualTo(4);
+        assertThat(byName.<Integer>json("$.items[0].snippet.highlights[0].length")).isEqualTo(10);
+        Api.Res byWord = search(alice, "budget", null);
+        assertThat(byWord.<String>list("$.items[*].snippet.text")).containsExactly("Ask @Bob about the budget");
+        assertThat(byWord.<Integer>json("$.items[0].snippet.highlights[0].start")).isEqualTo(19);
+    }
+
+    @Test
+    void rawMentionTokensAreNeitherMatchedNorCutInHalf() {
+        String c = channel(alice, "c", "PUBLIC");
+        bob.api().post(bob.ws("/channels/" + c + "/join"));
+        send(alice, c, "x".repeat(50) + " <@" + bob.userId() + "> " + "needle" + " <@" + bob.userId() + "> " + "y".repeat(50));
+        assertThat(search(alice, "<@" + bob.userId(), null).<Object>list("$.items")).isEmpty();
+        assertThat(search(alice, bob.userId().toString().substring(0, 8), null).<Object>list("$.items")).isEmpty();
+        String text = search(alice, "needle", null).str("$.items[0].snippet.text");
+        assertThat(text).doesNotContain("<@").doesNotContain(bob.userId().toString().substring(0, 4))
+                .contains("@Bob needle @Bob");
+    }
+
+    @Test
+    void mentionedNamesArePagedLikeOtherMatches() {
+        String c = channel(alice, "c", "PUBLIC");
+        bob.api().post(bob.ws("/channels/" + c + "/join"));
+        for (int i = 0; i < 25; i++) send(alice, c, "ping <@" + bob.userId() + "> " + i);
+        for (int i = 0; i < 30; i++) send(alice, c, "other <@" + bob.userId() + ">");
+        Api.Res p1 = search(alice, "ping @bob", null);
+        assertThat(p1.<Object>list("$.items")).hasSize(20);
+        assertThat(p1.str("$.items[0].snippet.text")).isEqualTo("ping @Bob 24");
+        Api.Res p2 = search(alice, "ping @bob", p1.str("$.nextCursor"));
+        assertThat(p2.<Object>list("$.items")).hasSize(5);
+        assertThat(p2.str("$.nextCursor")).isNull();
+    }
+
+    @Test
     void snippetsAreTrimmedAroundTheMatch() {
         var s = SearchController.snippet("x".repeat(200) + "MATCH" + "y".repeat(200), "match");
         assertThat(s.text()).startsWith("…").endsWith("…");

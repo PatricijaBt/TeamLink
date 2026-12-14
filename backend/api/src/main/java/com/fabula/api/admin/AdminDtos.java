@@ -3,6 +3,7 @@ package com.fabula.api.admin;
 import com.fabula.api.audit.AuditAction;
 import com.fabula.api.audit.AuditTargetType;
 import com.fabula.api.channel.ChannelVisibility;
+import com.fabula.api.message.MessageDto;
 import com.fabula.api.workspace.MembershipStatus;
 import com.fabula.api.workspace.WorkspaceRole;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -49,7 +50,9 @@ public final class AdminDtos {
 
     public record DeletedMessage(
             @Schema(description = "Original text; null once removed after the audit period") String content,
-            UserRef author, UserRef deletedBy, ChannelRef channel, Instant deletedAt) {}
+            UserRef author, UserRef deletedBy, ChannelRef channel, Instant deletedAt,
+            @Schema(description = "Every user mentioned in `content`; empty once the content is removed")
+            List<MessageDto.Mention> mentions) {}
 
     public record AuditEntry(UUID id, Instant occurredAt, AuditAction action, UserRef actor, Target target,
             @Schema(description = "User the entry concerns, when any") UserRef targetUser,
